@@ -108,6 +108,8 @@ nav button.active{color:var(--yellow)}
 .addrow{display:flex;gap:8px;margin-top:10px}
 .addrow input{flex:1}
 .addrow button{width:auto;margin:0;padding:0 16px}
+#micBtn.on{background:var(--red);border-color:var(--red);animation:micp 1s infinite}
+@keyframes micp{50%{box-shadow:0 0 0 6px rgba(238,21,21,.25)}}
 /* MODAL */
 .modal{display:none;position:fixed;inset:0;background:rgba(0,7,26,.85);z-index:50;overflow-y:auto;padding:20px 14px}
 .modal.open{display:block}
@@ -165,6 +167,7 @@ nav button.active{color:var(--yellow)}
   <button class="btn" onclick="genCourses()">🛒 Générer depuis la semaine</button>
   <div class="addrow">
     <input id="cAdd" placeholder="Ajouter un article…" onkeydown="if(event.key==='Enter')addManual()">
+    <button class="btn sec" id="micBtn" onclick="toggleMic()" aria-label="Dicter">🎤</button>
     <button class="btn sec" onclick="addManual()">＋</button>
   </div>
   <div id="courseList" style="margin-top:14px"></div>
@@ -286,7 +289,7 @@ nav button.active{color:var(--yellow)}
 <div id="toast"></div>
 
 <script>
-const APP_VERSION='2.04';
+const APP_VERSION='2.05';
 const RAYONS=['Fruits & Légumes','Boucherie','Poissonnerie','Crèmerie','Épicerie','Boulangerie','Surgelés','Autre'];
 const JOURS=['Lundi','Mardi','Mercredi','Jeudi','Vendredi','Samedi','Dimanche'];
 const CUISINES=['Française','Italienne','Asiatique','Méditerranéenne','Mexicaine','Autre'];
@@ -966,11 +969,111 @@ function renderCourses(){
   document.getElementById('courseList').innerHTML=html;
 }
 function togCourse(id){const c=state.courses.find(x=>x.id===id);c.done=!c.done;save();renderCourses();}
+/* --- Ajout rapide + voix --- */
+const RAYON_KW={
+'Fruits & Légumes':['pomme','poire','banane','orange','citron','clementine','mandarine','fraise','framboise','cerise','raisin','kiwi','ananas','mangue','melon','peche','abricot','prune','avocat','tomate','carotte','courgette','aubergine','poivron','oignon','echalote','ail','poireau','salade','laitue','epinard','chou','brocoli','haricot vert','concombre','radis','champignon','patate','pomme de terre','celeri','navet','betterave','fenouil','persil','basilic','coriandre','menthe','ciboulette','gingembre','potimarron','courge','citrouille','mais','petit pois','legume','fruit','herbe'],
+'Boucherie':['poulet','boeuf','veau','porc','agneau','dinde','canard','steak','hache','jambon','lardon','saucisse','merguez','chipolata','bacon','roti','cote','escalope','filet mignon','magret','saucisson','viande','charcuterie','blanc de poulet','cuisse','lapin','chorizo','pate de campagne','rillette'],
+'Poissonnerie':['poisson','saumon','cabillaud','thon','crevette','moule','sardine','maquereau','colin','lieu','merlu','bar','dorade','truite','calamar','surimi','huitre','coquille','saint jacques','langoustine','crabe'],
+'Crèmerie':['lait','beurre','creme','yaourt','yogourt','fromage','mozzarella','emmental','gruyere','parmesan','comte','chevre','camembert','brie','roquefort','feta','raclette','mascarpone','ricotta','oeuf','faisselle','skyr','fromage blanc','petit suisse','creme fraiche','lait de coco','margarine'],
+'Épicerie':['pate','spaghetti','tagliatelle','penne','macaroni','riz','semoule','farine','sucre','sel','poivre','huile','vinaigre','moutarde','ketchup','mayonnaise','sauce','conserve','lentille','pois chiche','haricot rouge','cereale','muesli','cafe','the','tisane','chocolat','biscuit','confiture','miel','pate a tartiner','nutella','epice','curry','paprika','cumin','cannelle','herbes de provence','bouillon','levure','amande','noix','noisette','cacahuete','chips','gateau','compote','jus','eau','soda','coca','biere','vin','sirop','lait de coco','tomate pelee','coulis','concentre','tapenade','olive','cornichon','tortilla','wrap','nouille','vermicelle','quinoa','boulgour','couscous','polenta','chapelure','maizena','vanille','gelatine','savon','papier','essuie','liquide vaisselle','lessive','dentifrice','shampoing','sac poubelle','pile','lessive'],
+'Boulangerie':['pain','baguette','brioche','croissant','pain au chocolat','pain de mie','viennoiserie','tarte','farine de ble','burger bun','pain burger','tortilla fraiche','biscotte'],
+'Surgelés':['surgele','glace','sorbet','frites','poelee','pizza surgelee','epinards surgeles','steak surgele','nugget','legumes surgeles']
+};
+const NUM_FR={un:1,une:1,deux:2,trois:3,quatre:4,cinq:5,six:6,sept:7,huit:8,neuf:9,dix:10,onze:11,douze:12,quinze:15,vingt:20,demi:0.5,demie:0.5};
+const UNITS_FR={kg:'kg',kilo:'kg',kilos:'kg',kilogramme:'kg',kilogrammes:'kg',g:'g',gramme:'g',grammes:'g',l:'L',litre:'L',litres:'L',cl:'cl',ml:'ml',
+ paquet:'paquet',paquets:'paquet',boite:'boîte',boites:'boîte',bouteille:'bouteille',bouteilles:'bouteille',pot:'pot',pots:'pot',sachet:'sachet',sachets:'sachet',barquette:'barquette',barquettes:'barquette',tranche:'tranche',tranches:'tranche',botte:'botte',bottes:'botte',brique:'brique',briques:'brique',douzaine:'douzaine',plaquette:'plaquette',plaquettes:'plaquette',pack:'pack',packs:'pack'};
+let _rayonMap=null;
+function rayonMap(){
+  const m={};
+  (state.recettes||[]).forEach(r=>(r.ingredients||[]).forEach(i=>{if(i.nom&&i.rayon)m[norm(i.nom)]=i.rayon;}));
+  (state.courses||[]).forEach(c=>{if(c.rayon&&c.rayon!=='Autre')m[norm(c.nom)]=c.rayon;});
+  return m;
+}
+function guessRayon(nom){
+  const n=norm(nom).replace(/s\b/g,'');
+  const map=rayonMap();
+  if(map[norm(nom)])return map[norm(nom)];
+  for(const k in map){const kk=k.replace(/s\b/g,'');if(kk&&(n===kk||n.includes(kk)&&kk.length>3||kk.includes(n)&&n.length>3))return map[k];}
+  let best=null,bl=0;
+  for(const ray in RAYON_KW)for(const kw of RAYON_KW[ray]){
+    const w=kw.replace(/s\b/g,'');
+    if(new RegExp('(^|\\s)'+w+'(s|x)?(\\s|$)').test(n)&&w.length>bl){best=ray;bl=w.length;}
+  }
+  return best||'Autre';
+}
+function parseItems(txt){
+  const t=String(txt||'').toLowerCase().replace(/[.!?]+/g,' ').replace(/\s+/g,' ').trim();
+  const parts=t.split(/\s*(?:,|;|\bet\b|\bpuis\b|\bensuite\b|\baussi\b|\begalement\b|\bplus\b)\s*/).map(x=>x.trim()).filter(Boolean);
+  const out=[];
+  for(let seg of parts){
+    seg=seg.replace(/^(?:ajoute(?:r)?|ajoutes|mets|mettre|rajoute(?:r)?|note|il (?:me )?faut|il faudrait|je veux|j'ai besoin d[e']|on a besoin d[e']|achete(?:r)?|prends|prendre)\s+/,'').replace(/^(?:sur la liste|a la liste)\s+/,'').trim();
+    if(!seg)continue;
+    seg=seg.replace(/^(?:un|une) demi(?:e)? /,'demi ');
+    let qte=0,unite='';
+    let m=seg.match(/^(\d+(?:[.,]\d+)?|[a-zéè]+)\s+(.*)$/);
+    if(m){
+      let q=null;
+      if(/^\d/.test(m[1]))q=parseFloat(m[1].replace(',','.'));
+      else if(NUM_FR[m[1]]!=null)q=NUM_FR[m[1]];
+      if(q!=null){qte=q;seg=m[2];}
+    }
+    m=seg.match(/^([a-zé]+)\s+(?:de |d'|du |des )?(.*)$/);
+    const u=m&&UNITS_FR[norm(m[1])];
+    if(u&&m[2]){unite=u;seg=m[2];}
+    else if(qte&&/^\d+(?:[.,]\d+)?(?:kg|g|l|cl|ml)\b/.test(t)){}
+    seg=seg.replace(/^(?:de |d'|du |des |de la |de l')/,'').replace(/^l'|^la |^le |^les /,'').trim();
+    if(!seg)continue;
+    const nom=seg.charAt(0).toUpperCase()+seg.slice(1);
+    out.push({nom,qte,unite});
+  }
+  return out;
+}
+function addItems(list){
+  let n=0;
+  list.forEach((it,i)=>{
+    const ex=state.courses.find(c=>!c.done&&norm(c.nom)===norm(it.nom)&&c.unite===it.unite);
+    if(ex&&(it.qte||ex.qte)){ex.qte=Math.round(((ex.qte||1)+(it.qte||1))*100)/100;}
+    else if(!ex)state.courses.push({id:'c'+Date.now()+'_'+i,nom:it.nom,qte:it.qte,unite:it.unite,rayon:guessRayon(it.nom),done:false,manual:true});
+    n++;
+  });
+  if(n){save();renderCourses();}
+  return n;
+}
 function addManual(){
   const inp=document.getElementById('cAdd'),v=inp.value.trim();
   if(!v)return;
-  state.courses.push({id:'c'+Date.now(),nom:v,qte:0,unite:'',rayon:'Autre',done:false,manual:true});
-  inp.value='';save();renderCourses();
+  const n=addItems(parseItems(v));
+  inp.value='';
+  if(n>1)toast(n+' articles ajoutés ✓');
+}
+let _rec=null;
+function toggleMic(){
+  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  const btn=document.getElementById('micBtn'),inp=document.getElementById('cAdd');
+  if(!SR){toast('Dictée non disponible sur ce navigateur');return;}
+  if(_rec){_rec.stop();return;}
+  const r=new SR();r.lang='fr-FR';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+  let finalTxt='';
+  r.onstart=()=>{btn.classList.add('on');inp.placeholder='Je t\'écoute…';};
+  r.onresult=e=>{
+    let interim='';
+    for(let i=e.resultIndex;i<e.results.length;i++){
+      if(e.results[i].isFinal)finalTxt+=e.results[i][0].transcript+' ';
+      else interim+=e.results[i][0].transcript;
+    }
+    inp.value=(finalTxt+interim).trim();
+  };
+  r.onerror=e=>{
+    const m={'not-allowed':'Micro refusé : autorise-le dans les réglages du navigateur','service-not-allowed':'Micro refusé : autorise-le dans les réglages du navigateur','no-speech':'Rien entendu, réessaie','audio-capture':'Micro introuvable','network':'Dictée indisponible (connexion ?)'};
+    toast(m[e.error]||'Erreur de dictée');
+  };
+  r.onend=()=>{
+    btn.classList.remove('on');inp.placeholder='Ajouter un article…';_rec=null;
+    const txt=(finalTxt||inp.value).trim();
+    if(txt){inp.value='';const n=addItems(parseItems(txt));if(n)toast(n===1?'Ajouté ✓':n+' articles ajoutés ✓');}
+  };
+  _rec=r;
+  try{r.start();}catch(err){_rec=null;toast('Dictée impossible');}
 }
 function clearDone(){state.courses=state.courses.filter(c=>!c.done);save();renderCourses();}
 
